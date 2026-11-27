@@ -1,0 +1,52 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md' ]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Check the build tools
+        run: |
+          node --version
+          java -version
+          echo "Android SDK: ${ANDROID_HOME:-${ANDROID_SDK_ROOT:-not found}}"
+
+      - name: Put the app files in place
+        run: bash arrange-web.sh
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Create the Android project
+        run: |
+          npx cap add android
+          bash android-setup.sh
+          npx cap sync android
+
+      - name: Build the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: bash android-build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: antheia-label-apk
+          path: dist-apk/*.apk
+          if-no-files-found: error

@@ -324,7 +324,7 @@ html.viewer .view{position:absolute;inset:0;height:auto}
 .vw-bar button{border:0;background:none;min-width:38px;height:38px;border-radius:999px;font:500 14px var(--font-body);color:#17141f;cursor:pointer;padding:0 10px}
 .vw-bar button:hover,.vw-bar button[aria-pressed="true"]{background:#f1e8dc}
 .vw-bar #vw-zin,.vw-bar #vw-zout{font-size:22px;line-height:1;padding:0}
-.vw-open{display:inline-flex;align-items:center;gap:8px;font-size:14px}
+.vw-open{display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .vw-open[hidden]{display:none}
 .vw-open input{width:clamp(90px,26vw,150px);accent-color:#8c6a47}
 .vw-sep{width:1px;height:22px;background:#e3e7ec;margin:0 4px}
@@ -3589,7 +3589,7 @@ function uploadShare(){
   if(D.inner){renderInner();texIn=shareJpeg(innerCv,1024,220000)}
   var body={v:1,owner:FB.user.uid,name:String(proj.name||"Mockup").slice(0,80),mockup:proj.mockup||null,shape:state.shape,
     dims:JSON.parse(JSON.stringify(state.dims[state.shape]||{})),base:state.base,baseIn:state.baseIn||null,material:state.material,
-    finish:state.finish,manta:state.shape==="manta"?Object.assign({},state.manta):null,stage:state.stage||"auto",tex:tex,texIn:texIn,updated:Date.now()};
+    finish:state.finish,manta:state.shape==="manta"?Object.assign({},state.manta):null,stage:state.stage||"auto",open:typeof state.open==="number"?state.open:0,tex:tex,texIn:texIn,updated:Date.now()};
   var put=function(id){return FB.fs.doc("shares/"+id).set(body).then(function(){return id})};
   var had=proj.share;
   return put(had||shareId()).catch(function(e){
@@ -3663,7 +3663,8 @@ function shareShow(k,e){
     B.innerHTML='<div class="sd-link"><input type="text" id="sd-url" readonly aria-label="Share link"><button type="button" class="btn primary" data-sd="copy">Copy link</button></div>'+
       '<div class="sd-row">'+(shareCanSend()?'<button type="button" class="btn" data-sd="send">Share…</button>':'')+
       '<button type="button" class="btn" data-sd="open">Open</button><button type="button" class="btn" data-sd="update">Update link</button><button type="button" class="btn" data-sd="stop">Stop sharing</button></div>'+
-      '<p class="sd-note">The link shows this design as it is now. After you change the design, press Update link; the address stays the same.</p>';
+      '<p class="sd-note">The link shows this design as it is now. After you change the design, press Update link; the address stays the same.'+
+      (VW_LID[state.shape]?' Viewers can switch between Closed and Open; the link starts in the position shown in the editor.':'')+'</p>';
     $("#sd-url").value=link;
   }
   else if(k==="stopped")B.innerHTML='<p class="sd-note">Sharing stopped. The old link no longer opens.</p><div class="sd-row"><button type="button" class="btn primary" data-sd="update">Create a new link</button></div>';
@@ -3686,7 +3687,7 @@ function viewerStart(){
   V.innerHTML='<header class="vw-top"><img class="vw-mark" alt="" src="'+ICON+'"><div><b id="vw-t">3D mockup</b><span>The Antheia Label · 3D view</span></div></header>'+
     '<div class="vw-load" id="vw-load" role="status"><span class="vw-spin" aria-hidden="true"></span><p id="vw-msg">Loading 3D mockup…</p></div>'+
     '<div class="vw-bar" id="vw-bar" hidden><button type="button" id="vw-zin" aria-label="Zoom in">+</button><button type="button" id="vw-zout" aria-label="Zoom out">−</button>'+
-    '<span class="vw-open" id="vw-openw" hidden><span class="vw-sep"></span><span>Open</span><input type="range" id="vw-open" min="0" max="100" value="100" aria-label="Open or close the lid"><span>Close</span></span>'+
+    '<span class="vw-open" id="vw-openw" role="group" aria-label="Closed or open" hidden><span class="vw-sep"></span><button type="button" id="vw-closed" aria-pressed="false">Closed</button><input type="range" id="vw-open" min="0" max="100" value="0" aria-label="How far open"><button type="button" id="vw-opened" aria-pressed="false">Open</button></span>'+
     '<span class="vw-sep"></span><button type="button" id="vw-rot" aria-pressed="false">Rotate</button><button type="button" id="vw-reset">Reset</button></div>'+
     '<p class="vw-hint" id="vw-hint" hidden>Drag to turn · pinch or scroll to zoom</p>';
   document.body.appendChild(V);
@@ -3710,12 +3711,40 @@ function vwZoom(f){
   var len=clamp(camera.position.length()*f,controls.minDistance,controls.maxDistance);
   camera.position.setLength(len);VW.dirty=3;
 }
-/* camera distance that keeps the whole model in view in its current pose (lid open included) */
-function vwHome(){
+/* size of the model around the centre, in its current pose */
+function vwMeasure(){
   product.updateMatrixWorld(true);
-  var b=new THREE.Box3().setFromObject(product),sz=new THREE.Vector3(2*Math.max(Math.abs(b.min.x),Math.abs(b.max.x)),2*Math.max(Math.abs(b.min.y),Math.abs(b.max.y)),2*Math.max(Math.abs(b.min.z),Math.abs(b.max.z)));
+  var b=new THREE.Box3().setFromObject(product);
+  return new THREE.Vector3(2*Math.max(Math.abs(b.min.x),Math.abs(b.max.x)),2*Math.max(Math.abs(b.min.y),Math.abs(b.max.y)),2*Math.max(Math.abs(b.min.z),Math.abs(b.max.z)));
+}
+/* camera distance that keeps the whole model in view, closed and open (VW.size covers both positions) */
+function vwHome(){
   var dir=new THREE.Vector3().fromArray(VIEWS.iso).normalize();
-  return dir.multiplyScalar(fitDist(dir,camera.aspect,sz,0.9));
+  return dir.multiplyScalar(fitDist(dir,camera.aspect,VW.size||vwMeasure(),0.9));
+}
+/* closed / open: boxes swing the lid (state.open = how far open); the SOS bag folds its top (state.open = how far closed) */
+var VW_LID={mailer:"lid",mailerin:"lid",tuck:"lid",sos:"sos"};
+function vwOpenAmt(){return VW.kind==="sos"?1-(state.open||0):(state.open||0)}
+function vwApply(a,quick){
+  a=clamp(a,0,1);
+  if(VW.kind==="sos"){
+    state.open=1-a;
+    if(quick){var now=performance.now();if(now-(VW.lastBuild||0)<34&&a>0&&a<1)return;VW.lastBuild=now}
+    build3D();
+  }else{state.open=a;pose(state.fold,state.open)}
+  var r=$("#vw-open");if(r&&!quick)r.value=Math.round(a*100);
+  $("#vw-closed").setAttribute("aria-pressed",String(a<=0.02));$("#vw-opened").setAttribute("aria-pressed",String(a>=0.98));
+  VW.dirty=3;
+}
+function vwLidTo(t){
+  var a0=vwOpenAmt(),id=++VW.lidRun,t0=performance.now(),dur=VW.kind==="sos"?900:750;
+  if(Math.abs(t-a0)<0.005){vwApply(t);return}
+  (function step(now){
+    if(id!==VW.lidRun)return;
+    var k=Math.min(1,Math.max(0,(now-t0)/dur)),e=k<0.5?2*k*k:1-Math.pow(2-2*k,2)/2;
+    vwApply(a0+(t-a0)*e,k<1);var r=$("#vw-open");if(r)r.value=Math.round((a0+(t-a0)*e)*100);
+    if(k<1)requestAnimationFrame(step);
+  })(t0);
 }
 function vwShow(d,img,imIn){
   VIEW_TEX={sheet:img,inner:imIn};
@@ -3725,20 +3754,29 @@ function vwShow(d,img,imIn){
   var dd={};dd[d.shape]=d.dims||{};state.dims=mergeDims(d.shape,null,dd);
   if(d.manta)state.manta=Object.assign({},state.manta,d.manta);
   state.items={};state.items[d.shape]=[];state.active={};state.sel=null;state.fold=1;state.auto=false;
-  VW.openable=d.shape==="mailer"||d.shape==="mailerin"||d.shape==="tuck";
-  state.open=d.shape==="mailer"||d.shape==="mailerin"?0.55:0;
+  VW.kind=VW_LID[d.shape]||null;VW.openable=!!VW.kind;VW.lidRun=0;
+  /* start where the designer left it (older links: mailers half open, others closed) */
+  var raw=typeof d.open==="number"?clamp(d.open,0,1):(d.shape==="mailer"||d.shape==="mailerin"?0.55:0);
+  state.open=raw;
   D=buildDef(state.shape);
   state.stage=d.stage||"auto";if(D.garm&&state.stage==="auto")state.stage="white";view.dataset.stage=state.stage;
   state.mode="3d";$("#v2d").hidden=true;$("#vreal").hidden=true;$("#gl").hidden=false;
   renderSheet();build3D();resize3D();
   spin=0;spinG.rotation.y=0;pose(state.fold,state.open);
+  if(VW.kind){
+    var a0=vwOpenAmt();vwApply(1);var s1=vwMeasure();vwApply(0);var s0=vwMeasure();
+    VW.size=s1.max(s0);vwApply(a0);
+  }
   camera.position.copy(vwHome());controls.update();
-  $("#vw-open").value=Math.round((1-state.open)*100);$("#vw-openw").hidden=!VW.openable;
+  $("#vw-openw").hidden=!VW.openable;
   $("#vw-load").hidden=true;$("#vw-bar").hidden=false;$("#vw-hint").hidden=false;VW.dirty=4;
   setTimeout(function(){var h=$("#vw-hint");if(h)h.hidden=true},5000);
   $("#vw-zin").addEventListener("click",function(){vwZoom(0.82)});
   $("#vw-zout").addEventListener("click",function(){vwZoom(1/0.82)});
-  $("#vw-open").addEventListener("input",function(e){state.open=1-e.target.value/100;pose(state.fold,state.open);VW.dirty=3});
+  $("#vw-open").addEventListener("input",function(e){VW.lidRun++;vwApply(e.target.value/100,true)});
+  $("#vw-open").addEventListener("change",function(e){vwApply(e.target.value/100)});
+  $("#vw-closed").addEventListener("click",function(){vwLidTo(0)});
+  $("#vw-opened").addEventListener("click",function(){vwLidTo(1)});
   $("#vw-rot").addEventListener("click",function(e){setAuto(!state.auto);e.currentTarget.setAttribute("aria-pressed",String(state.auto));VW.dirty=3});
   $("#vw-reset").addEventListener("click",function(){
     setAuto(false);$("#vw-rot").setAttribute("aria-pressed","false");
